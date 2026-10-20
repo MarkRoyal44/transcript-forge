@@ -1,6 +1,6 @@
 ---
 name: transcript-forge
-description: Turn a tutorial video into a verified, tiered skill without watching it. Pulls the caption track (never the video), extracts the steps and the reasoning behind them, marks every claim with where it came from, turns unrecoverable "click here" moments into timestamped pins back to the source, fact-checks bold claims (the Venom Check), and writes two separate documents, a precise skill card for the AI and a beginner-friendly lesson for the human. Use when given a YouTube or tutorial link to learn from, when asked to build a skill from a video, when digesting saved videos into usable knowledge, or when asked "what does this video teach".
+description: Turn a tutorial video into a verified, tiered skill without watching it. Pulls the caption track (never the whole video), extracts the steps and the reasoning behind them, marks every claim with where it came from, turns unrecoverable "click here" moments into timestamped pins back to the source (and can look at a few frames of those moments, then delete them), fact-checks bold claims (the Venom Check), and writes two separate documents, a precise skill card for the AI and a beginner-friendly lesson for the human. Use when given a YouTube or tutorial link to learn from, when asked to build a skill from a video, when digesting saved videos into usable knowledge, or when asked "what does this video teach".
 license: MIT
 ---
 
@@ -18,7 +18,7 @@ A video tutorial holds two things a person wants: **the procedure** (what to do)
 
 The caption track has no frame limit. A three-minute video is about 450 spoken words: the same three minutes in a much denser channel, and it arrives as text.
 
-**What captions can't do:** they can't see the screen. When the narrator says *"click here"*, the word `here` can never be recovered from the text. That gap isn't patched by guessing. It's patched by **pinning** (§5).
+**What captions can't do:** they can't see the screen. When the narrator says *"click here"*, the word `here` can never be recovered from the text. That gap isn't patched by guessing. It's patched by **pinning** (§5), and, when a pin is load-bearing, by **looking** at it (§5b): a few seconds of video, a few frames, then the video is deleted.
 
 ---
 
@@ -27,6 +27,7 @@ The caption track has no frame limit. A three-minute video is about 450 spoken w
 - [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) on the PATH (captions only; no video is downloaded)
 - Python 3 (for the cleaning and triage snippets below)
 - Optional: web search or fetch, for the Venom Check (§7b)
+- Optional: [`ffmpeg`](https://ffmpeg.org), to look at pins (§5b). Without it, pins stay pins
 
 ---
 
@@ -172,7 +173,7 @@ When the narrator says *"click this button right here"* and never names it, that
 | Option | Cost | Verdict |
 |---|---|---|
 | Guess the control | ~0 tokens | ❌ produces a confident liar |
-| Capture a screenshot | ~1,400 tokens + a frame pipeline you probably don't have | ❌ |
+| Capture a screenshot of every pointer | ~1,400 tokens each, dozens per video | ❌ (look only at load-bearing pins: §5b) |
 | Drop the step silently | 0 | ❌ breaks the procedure |
 | **Pin it** | **~25 tokens** | ✅ |
 
@@ -202,6 +203,35 @@ And it repairs itself: whoever follows the pin now knows the answer and can writ
 
 ---
 
+## 5b · 👁️ See the pin: frames, then delete
+
+A pin sends a *person* to the moment. If the agent can look at the moment itself, the pin can become a fact. This step needs `ffmpeg`; skip it without one.
+
+**1 · Find the moments.** Run the scanner in [`creator-speak.md`](creator-speak.md) on the cleaned words from §3. It lists every *this / like so / see the difference / there you go / off camera* with its timestamp and class. Keep the **load-bearing** ones. Classes 5–7, 9 and 10 are thinking problems (a "just", an "oops", a hedge), so don't spend frames on them.
+
+**2 · Look.**
+```bash
+bash scripts/forge-see.sh <video_id> 4:43 6:58 ...
+```
+For each timestamp the script downloads a **~9 s, video-only, ≤1080p slice** (about 0.6 MB), saves 4 frames (t, +2, +4, +6 s), and **deletes the slice right away**. No full video is ever downloaded. Read only the 1–2 frames that answer the question (about 1,400 tokens each; a sensible cap is ~6 per video). For a **comparison** ("see the difference"), pass two timestamps: before and after.
+
+**3 · Write it back** as `👁️ SEEN` (§6), keeping the timestamp and what the narrator said:
+```
+👁️ SEEN 7:02: frame group style = Bevel & Emboss + Gradient Overlay
+   (narrator: "I'll give it a bevel like this"; the gradient is never said)
+```
+Fix caption garbles from on-screen text while you're there (file names, menu labels, font names).
+
+**4 · Clean.** When the card is saved: `forge-see.sh --clean <video_id>`. Nothing from the video outlives the forge.
+
+**Setup notes:** yt-dlp's **default** client serves 1080p here; the `android_vr` client from §2 only offers 360p and its direct URLs return 403 to ffmpeg. Set `FFMPEG_DIR` if ffmpeg isn't on your PATH and `FORGE_FRAMES` to choose where frames go.
+
+**Not for:** concept and talk videos (§4: low UI nouns, high `why_per_1k`) or "watching" a whole video. YouTube's terms discourage downloading; a few seconds per pin, for study, deleted at once, is the line this skill holds.
+
+**First live run:** a Photoshop UI tutorial said *"give it a bevel like this."* Two frames showed what the words never did: the style stack also carried a **Gradient Overlay**, and the button was **392 × 93 px**. Both went into the card as 👁️ SEEN.
+
+---
+
 ## 6 · Tiers: every claim carries where it came from
 
 | Tier | Meaning |
@@ -210,6 +240,7 @@ And it repairs itself: whoever follows the pin now knows the answer and can writ
 | 🟡 **TASTE** | Stated, but it's the creator's judgment, not a law: values, thresholds, preferences |
 | 🔵 **SUPPLIED** | Came from the user or a third party, not from the source. Unverified |
 | 🔗 **PIN** | Can't be recovered from the text. Cited to a timestamp (§5) |
+| 👁️ **SEEN** | A pin that was looked at (§5b): read off the creator's own screen. Same weight as 🟢, **not** independent verification |
 | 🔴 **GUESS** | A gap filled by inference. **Should be rare and should feel bad** |
 | ✅ **VERIFIED** | Checked against the live software or primary docs (§7). Outranks everything above |
 
@@ -467,6 +498,8 @@ A narrow front door, a big house.
 | Cut with a dependency | a removed sponsor segment produced the thing a later step assumes exists | note it in ✂️ |
 | **Selective read, then a saturation claim** | a 3-hour course read for ~40 min plus keyword hits, reported as *"basics done, adds nothing"*; a full read then added 4 more doctrine lines, including a licensing rule | **Read in full by default.** If a read is selective, say so *before* reporting, tier the unread parts 🔴, and **never claim saturation, "adds nothing" or "overlaps" about parts you didn't read** |
 | **Source isn't in English** | `--sub-lang en-orig` returns **"There are no subtitles for the requested languages"** while ~100 other languages are listed | **Run `--list-subs` and find the `-orig` track**; whichever language carries `-orig` is the spoken one. Any `en` track is then a **machine translation of a machine transcription**, lossy twice over. **On a technical source this is disqualifying, not just degraded:** translation mangles exact identifiers (`BufferGeometry`, `OrbitControls`), which is exactly where the value lives. **Abort and say why** |
+| **`-orig` track mislabelled, human `en` track exists** | `--list-subs` shows e.g. `cs-orig` on an English-speaking video, plus `en` under **subtitles** (not automatic captions) | a human-made `en` subtitle beats any auto track: fetch it with `--write-sub --sub-lang en`, then check the first lines really are English |
+| **Frame grab gets 403 or only 360p** | `ffmpeg -i <url>` → 403 Forbidden; `-F` under `android_vr` lists only format 18 | §5b: use the **default** client plus `--download-sections`, never a raw stream URL |
 
 ---
 

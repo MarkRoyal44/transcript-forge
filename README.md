@@ -14,7 +14,9 @@ Screen-recording tools sample a few frames and lose most of a walkthrough. Capti
 
 transcript-forge is built around that idea:
 
-- **📜 Read the words, not the pixels.** Captions only; the video is never downloaded.
+- **📜 Read the words, not the pixels.** Captions first; the whole video is never downloaded.
+- **👁️ Look only where the words point.** When a load-bearing pin says *"like this"*, the agent grabs a ~9-second slice, saves 4 frames, deletes the slice, and writes what it saw as `👁️ SEEN`. *(new in v1.1, needs ffmpeg)*
+- **🎙️ creator-speak.** An 11-pattern lexicon that compiles tutorial-speak (*this, like so, see the difference, there you go, just*) into what's missing and the one move that recovers it, plus a scanner that finds them with timestamps.
 - **🏷️ Every claim carries where it came from.** Stated · taste · supplied · pinned · guessed · verified. Soft spots stay visible even after twenty cards are compiled into one skill.
 - **🔗 Pins instead of guesses.** Moments that need the screen become timestamped deep links back to the creator (`youtu.be/ID?t=1231`), with the spoken phrase attached so the pin survives link rot. The skill sends the creator traffic instead of competing with them.
 - **🐍 The Venom Check.** Bold claims (stats, "studies show", money, law, security) are tested against an independent source before they become doctrine. Speakers who sell what they praise start at ❓. Debunked claims are cut and logged so nobody learns them again.
@@ -23,7 +25,7 @@ transcript-forge is built around that idea:
 
 ## Install
 
-1. Install [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) and Python 3.
+1. Install [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) and Python 3. Optional: [`ffmpeg`](https://ffmpeg.org) to let the agent look at pins.
 2. Copy this folder into your skills directory:
    ```bash
    git clone https://github.com/MarkRoyal44/transcript-forge ~/.claude/skills/transcript-forge
@@ -51,6 +53,7 @@ transcript-forge is built around that idea:
 - The **rolling-window dedupe trap** (auto-captions inflate word counts ~4×) and the fix
 - A words-per-minute sanity check that catches bad dedupes
 - A triage metric for telling tutorials from talking heads from concept videos, and the three times it lied
+- Why frame grabs need yt-dlp's **default** client (the caption client caps at 360p and 403s)
 - A failure-mode table, every row earned the hard way
 
 ## License
