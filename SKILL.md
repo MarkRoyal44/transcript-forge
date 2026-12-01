@@ -1,6 +1,6 @@
 ---
 name: transcript-forge
-description: Turn a tutorial video into a verified, tiered skill without watching it. Pulls the caption track (never the whole video), extracts the steps and the reasoning behind them, marks every claim with where it came from, turns unrecoverable "click here" moments into timestamped pins back to the source (and can look at a few frames of those moments, then delete them), fact-checks bold claims (the Venom Check), and writes two separate documents, a precise skill card for the AI and a beginner-friendly lesson for the human. Use when given a YouTube or tutorial link to learn from, when asked to build a skill from a video, when digesting saved videos into usable knowledge, or when asked "what does this video teach".
+description: Turn a tutorial video into a verified, tiered skill without watching it. Pulls the caption track (never the whole video), extracts the steps and the reasoning behind them, marks every claim with where it came from, turns unrecoverable "click here" moments into timestamped pins back to the source (and can look at a few frames of those moments, then delete them), fact-checks bold claims (the Venom Check), and writes two separate documents, a precise skill card for the AI and a beginner-friendly lesson for the human. Also handles short-form clips (TikTok, Instagram Reels): TikTok's own auto-captions first, local speech-to-text when there are none. Use when given a YouTube, TikTok, Reel or tutorial link to learn from, when asked to build a skill from a video, when digesting saved videos into usable knowledge, or when asked "what does this video teach".
 license: MIT
 ---
 
@@ -28,6 +28,7 @@ The caption track has no frame limit. A three-minute video is about 450 spoken w
 - Python 3 (for the cleaning and triage snippets below)
 - Optional: web search or fetch, for the Venom Check (§7b)
 - Optional: [`ffmpeg`](https://ffmpeg.org), to look at pins (§5b). Without it, pins stay pins
+- Optional, for short-form clips with no captions (§2b): `curl`, `ffmpeg` and any **local** Whisper speech-to-text (openai-whisper, faster-whisper, or a transformers pipeline)
 
 ---
 
@@ -47,7 +48,8 @@ yt-dlp "<URL>" --skip-download --no-warnings --no-playlist \
 
 | Signal | Meaning | Action |
 |---|---|---|
-| No caption track at all | nothing to read | abort, tell the user, and offer to work from a transcript they paste in |
+| No caption track at all (YouTube) | nothing to read | abort, tell the user, and offer to work from a transcript they paste in |
+| TikTok / Instagram Reel / other short-form link | different front door | skip to **§2b** |
 | Caption file under ~2 KB | silent or music-only video | abort. A 476-byte file containing only `[Music]` is a real case |
 | Under ~3 min on a UI topic | too thin to card on its own | forge it, but say so |
 
@@ -69,6 +71,50 @@ yt-dlp "<URL>" --extractor-args "youtube:player_client=android_vr" --no-playlist
 - **429s are common.** Sleep 5–7 seconds between videos. Retrying the same client immediately doesn't help.
 - **Prefer `en-orig` over `en`.** `en-orig` is the original-language auto-caption; `en` is sometimes a translation round-trip.
 - The video itself is never downloaded, only the text.
+
+---
+
+## 2b · Short-form lane: TikTok, Instagram Reels
+
+Short clips play by different rules. Most have no caption track yt-dlp can reach, and TikTok puts an age/login gate in front of many pages that makes yt-dlp fail with *"Unexpected response"*. Work down this ladder and stop at the first rung that returns text.
+
+**Rung 1 · TikTok's own auto-captions (no download, no speech-to-text).** When TikTok has auto-captioned a video, the WebVTT link sits in the page's JSON:
+
+```bash
+# Short links (tiktok.com/t/...) first: follow the redirect to the full /@user/video/<id> URL
+curl -sL -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36" \
+  "<FULL_VIDEO_URL>" -o page.html
+```
+
+```python
+import json, re
+html = open("page.html", encoding="utf-8").read()
+blob = re.search(r'<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>(.*?)</script>', html, re.S).group(1)
+item = json.loads(blob)["__DEFAULT_SCOPE__"]["webapp.video-detail"]["itemInfo"]["itemStruct"]
+print("CAPTION:", item.get("desc"))                       # the creator's post text
+caps = item["video"].get("claInfo", {}).get("captionInfos", [])
+print("VTT:", caps[0]["url"] if caps else None)           # None → go to rung 2
+```
+
+Fetch the VTT with the referer set, or it gets refused: `curl -sL -e https://www.tiktok.com/ "<VTT_URL>" -o clip.vtt`. Then clean it as in §3.
+
+- If the short link won't resolve with `curl -sIL`, `yt-dlp --print webpage_url "<SHORT_URL>"` prints the full URL before it fails on the gate. That printed URL is all you need.
+- `desc` is free extra context: creators often put the key step, the tool name or the settings in the post text.
+
+**Rung 2 · No captions: transcribe the audio locally.**
+
+1. **Get the media.** Instagram: public Reels download with plain `yt-dlp -f ba` (private or gated Reels fail). TikTok past the gate: yt-dlp may still fail, and a third-party download API (e.g. tikwm) has worked. That sends the link to someone else's server, so say so and get the user's OK.
+2. **Make 16 kHz mono audio:** `ffmpeg -i clip.mp4 -ar 16000 -ac 1 clip.wav`
+3. **Run Whisper locally.** `small` is enough for clear speech. Keep it offline: the audio never leaves the machine.
+4. **No-cache rule.** Media goes in a temp folder and is **deleted the moment the transcript prints.** Keep only the text.
+
+**Rung 3 · Nothing works.** Name the exact blocker (gate, private post, no speech) and offer to work from a transcript the user pastes in. Never fill the gap with a guess about what the clip "probably" says.
+
+**Tiering short-form text (§6):**
+
+- **Speech-to-text is never verbatim.** It is ⚪ *stated*, but heard by a machine. **Mark names, brands and numbers `[?]`** unless the post text or the screen confirms them. Whisper has heard a character name as a common word and stayed confident about it.
+- **A 30–60 s clip is usually one tip, not a tutorial.** Card it as a recipe and join it to an existing field (§11). Don't give it a skill of its own.
+- **Short-form is mostly visual.** Expect a high pin rate. §5b frame grabs work once you have the media file: grab the frames *before* the no-cache delete.
 
 ---
 
@@ -500,12 +546,15 @@ A narrow front door, a big house.
 | **Source isn't in English** | `--sub-lang en-orig` returns **"There are no subtitles for the requested languages"** while ~100 other languages are listed | **Run `--list-subs` and find the `-orig` track**; whichever language carries `-orig` is the spoken one. Any `en` track is then a **machine translation of a machine transcription**, lossy twice over. **On a technical source this is disqualifying, not just degraded:** translation mangles exact identifiers (`BufferGeometry`, `OrbitControls`), which is exactly where the value lives. **Abort and say why** |
 | **`-orig` track mislabelled, human `en` track exists** | `--list-subs` shows e.g. `cs-orig` on an English-speaking video, plus `en` under **subtitles** (not automatic captions) | a human-made `en` subtitle beats any auto track: fetch it with `--write-sub --sub-lang en`, then check the first lines really are English |
 | **Frame grab gets 403 or only 360p** | `ffmpeg -i <url>` → 403 Forbidden; `-F` under `android_vr` lists only format 18 | §5b: use the **default** client plus `--download-sections`, never a raw stream URL |
+| **TikTok age/login gate** | yt-dlp: *"Unexpected response"* on a public-looking TikTok | §2b rung 1 (page JSON captions), then rung 2 |
+| **Short link won't parse** | `tiktok.com/t/...` page has no video JSON | resolve to the full `/@user/video/<id>` URL first (§2b) |
+| **Speech-to-text mishears a name** | a character or product name comes back as an everyday word, with full confidence | mark names `[?]`; cross-check against the post text (`desc`) |
 
 ---
 
 ## 13 · When NOT to use this
 
-- **There's no caption track.** Abort. Don't substitute guesses for a transcript.
+- **There's no caption track and no audio route (§2b).** Abort. Don't substitute guesses for a transcript.
 - **The user already knows the material.** A card is for capture, not for show.
 - **A primary doc exists and is better.** Video is for *discovery*; primary sources are for *instruction*. A card's job is often to be a verified pointer, not the final artifact.
 - **It's a one-off curiosity.** Forging takes real effort. A skill is for something that will be done again.

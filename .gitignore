@@ -1,0 +1,41 @@
+# Forge working files: never publish downloaded media or other people's transcripts
+*.vtt
+*.srt
+*.json3
+*.mp4
+*.webm
+*.m4a
+*.mp3
+*.wav
+*.opus
+*.part
+*.ytdl
+page.html
+frames/
+forge-frames/
+tmp/
+temp/
+
+# Secrets, tokens, cookies
+.env
+.env.*
+*.key
+*.pem
+*token*
+*secret*
+cookies*.txt
+*.cookies
+
+# Personal notes and local config
+*.local.md
+.claude/
+settings.local.json
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+__pycache__/
+*.pyc
