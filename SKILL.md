@@ -116,6 +116,16 @@ Fetch the VTT with the referer set, or it gets refused: `curl -sL -e https://www
 - **A 30–60 s clip is usually one tip, not a tutorial.** Card it as a recipe and join it to an existing field (§11). Don't give it a skill of its own.
 - **Short-form is mostly visual.** Expect a high pin rate. §5b frame grabs work once you have the media file: grab the frames *before* the no-cache delete.
 
+**👁️ Look at it too.** Captions are only half of a short clip: creators point at the screen ("right here", "you can see", a prompt or a table on screen). Every short-form forge also looks:
+
+1. Download the clip to a **temp folder** (TikTok: the page JSON's `video.playAddr`, fetched with the same cookie jar as the page and `-e https://www.tiktok.com/` as the referer).
+2. With ffmpeg, grab a frame at every pointing moment.
+3. Tile them into **2×2 sheets at 640×360** (four frames per image read keeps it cheap).
+4. Write what each frame shows as 👁️ SEEN in the card.
+5. **Delete the clip.** Keep only the text.
+
+On-screen prompts, tables and result cards are often the most valuable part of a short.
+
 ---
 
 ## 3 · Clean the captions: the dedupe trap
